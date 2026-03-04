@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Ventas 703 – Frontend</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Bootstrap -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <!-- React + Babel -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    :root{
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --accent: #2563eb;
+      --accent-dark: #1d4ed8;
+      --badge: #eef2ff;
+    }
+    *{ letter-spacing:.1px }
+    body{
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+    }
+    .container { max-width: 980px; }
+    .card{
+      background: var(--card);
+      border: 1px solid var(--border);
+      box-shadow: 0 6px 20px rgba(2,8,23,.06);
+      border-radius: 14px;
+    }
+    .form-control, .form-select{
+      background: #fff;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .form-control:focus, .form-select:focus{
+      border-color: var(--accent);
+      box-shadow: 0 0 0 .2rem rgba(37,99,235,.15);
+    }
+    .list-group-item{
+      border-color: var(--border);
+      background: #fff;
+      color: var(--text);
+    }
+    .btn-primary{ background: var(--accent); border-color: var(--accent); }
+    .btn-primary:hover{ background: var(--accent-dark); border-color: var(--accent-dark); }
+    .btn-outline-light{ border-color: var(--border); color: var(--text); }
+    .btn-outline-light:hover{ background:#eef2ff; border-color:#c7d2fe; }
+    .badge-role{
+      background: var(--badge);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .text-secondary{ color: var(--muted)!important; }
+    code{ color: #1d4ed8; background:#eef2ff; padding:.1rem .3rem; border-radius:6px; }
+  </style>
+</head>
+<body>
+  <div id="root" class="container py-4"></div>
+
+<script type="text/babel">
+const {useState, useEffect} = React;
+
+// ======= Config =======
+const API_BASE = "http://127.0.0.1:5000";
+
+// ======= Helpers =======
+function saveToken(t){ localStorage.setItem("token", t); }
+function loadToken(){ return localStorage.getItem("token") || ""; }
+function clearToken(){ localStorage.removeItem("token"); }
+
+function parseJwt(token){
+  try{
+    const base64Url = token.split('.')[1];
+    if(!base64Url) return null;
+    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const json = atob(padded);
+    return JSON.parse(json);
+  }catch(e){ return null; }
+}
+
+async function apiFetch(path, {token, method="GET", body, headers={}}={}){
+  const opts = { method, headers: { "Content-Type":"application/json", ...headers } };
+  if(token) opts.headers["Authorization"] = "Bearer " + token;
+  if(body !== undefined) opts.body = JSON.stringify(body);
+  const res = await fetch(API_BASE + path, opts);
+  const data = await res.json().catch(()=> ({}));
+  if(!res.ok) {
+    const msg = data?.mensaje || data?.respuesta || data?.msg || res.statusText;
+    throw new Error(msg);
+  }
+  return data;
+}
+
+// ======= Auth (Login + Registro) =======
+function AuthCard({onLogged}){
+  const [tab, setTab] = useState("login"); // "login" | "register"
+
+  // Login
+  const [lUser,setLUser] = useState("");
+  const [lPass,setLPass] = useState("");
+  const [lErr,setLErr]   = useState("");
+  const [lLoad,setLLoad] = useState(false);
+
+  const doLogin = async (e)=>{
+    e.preventDefault();
+    setLErr(""); setLLoad(true);
+    try{
+      const res = await apiFetch("/login", {method:"POST", body:{username:lUser, password:lPass}});
+      const token = res.access_token;
+      saveToken(token);
+      onLogged({ token, claims: parseJwt(token) || {} });
+    }catch(err){ setLErr(err.message); }
+    finally{ setLLoad(false); }
+  };
+
+  // Registro
+  const [rUser,setRUser] = useState("");
+  const [rPass,setRPass] = useState("");
+  const [rErr,setRErr]   = useState("");
+  const [rOk,setROk]     = useState("");
+  const [rLoad,setRLoad] = useState(false);
+
+  const doRegister = async (e)=>{
+    e.preventDefault();
+    setRErr(""); setROk(""); setRLoad(true);
+    try{
+      await apiFetch("/create_user", {method:"POST", body:{username:rUser, password:rPass}});
+      setROk("Usuario creado. Iniciando sesión...");
+      const res = await apiFetch("/login", {method:"POST", body:{username:rUser, password:rPass}});
+      const token = res.access_token;
+      saveToken(token);
+      onLogged({ token, claims: parseJwt(token) || {} });
+    }catch(err){ setRErr(err.message); }
+    finally{ setRLoad(false); }
+  };
+
+  return (
+    <div className="row justify-content-center">
+      <div className="col-12 col-md-6 col-lg-5">
+        <div className="card p-3">
+          <div className="card-body">
+            <ul className="nav nav-tabs mb-3">
+              <li className="nav-item">
+                <button className={`nav-link ${tab==="login"?"active":""}`} onClick={()=>setTab("login")}>Iniciar sesión</button>
+              </li>
+              <li className="nav-item">
+                <button className={`nav-link ${tab==="register"?"active":""}`} onClick={()=>setTab("register")}>Registrarse</button>
+              </li>
+            </ul>
+
+            {tab==="login" ? (
+              <form onSubmit={doLogin}>
+                <div className="mb-3">
+                  <label className="form-label">Usuario</label>
+                  <input className="form-control" value={lUser} onChange={e=>setLUser(e.target.value)} required />
+                </div>
+                <div className="mb-3">
+                  <label className="form-label">Contraseña</label>
+                  <input type="password" className="form-control" value={lPass} onChange={e=>setLPass(e.target.value)} required />
+                </div>
+                {lErr && <div className="alert alert-danger py-2">{lErr}</div>}
+                <button className="btn btn-primary w-100" disabled={lLoad}>
+                  {lLoad ? "Entrando..." : "Entrar"}
+                </button>
+                <div className="mt-3 small text-secondary">
+                  Admin de prueba: <code>admin / Admin123!</code>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={doRegister}>
+                <div className="mb-3">
+                  <label className="form-label">Usuario</label>
+                  <input className="form-control" value={rUser} onChange={e=>setRUser(e.target.value)} required />
+                </div>
+                <div className="mb-3">
+                  <label className="form-label">Contraseña</label>
+                  <input type="password" className="form-control" value={rPass} onChange={e=>setRPass(e.target.value)} required />
+                </div>
+                {rErr && <div className="alert alert-danger py-2">{rErr}</div>}
+                {rOk && <div className="alert alert-success py-2">{rOk}</div>}
+                <button className="btn btn-primary w-100" disabled={rLoad}>
+                  {rLoad ? "Registrando..." : "Crear cuenta"}
+                </button>
+                <div className="mt-3 small text-secondary">
+                  Las cuentas nuevas se crean con rol <code>usuario</code>.
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ======= Panel de Admin =======
+function AdminPanel({token}){
+  const [list,setList] = useState([]);
+  const [loading,setLoading] = useState(false);
+  const [err,setErr] = useState("");
+  const [u,setU] = useState({username:"",password:"",rol:"usuario"});
+
+  const load = async ()=>{
+    setLoading(true); setErr("");
+    try{
+      const data = await apiFetch("/users", {token});
+      setList(data);
+    }catch(e){ setErr(e.message); }
+    finally{ setLoading(false); }
+  };
+
+  useEffect(()=>{ load(); },[]);
+
+  const createUser = async (e)=>{
+    e.preventDefault();
+    setErr("");
+    try{
+      await apiFetch("/users", {token, method:"POST", body:u});
+      setU({username:"",password:"",rol:"usuario"});
+      await load();
+    }catch(e){ setErr(e.message); }
+  };
+
+  return (
+    <div className="row g-3">
+      <div className="col-12">
+        <div className="card">
+          <div className="card-body">
+            <h5 className="mb-3">Usuarios (Admin)</h5>
+            {err && <div className="alert alert-danger py-2">{err}</div>}
+            <button className="btn btn-outline-light btn-sm mb-3" onClick={load} disabled={loading}>
+              {loading ? "Cargando..." : "Actualizar lista"}
+            </button>
+            <ul className="list-group">
+              {list.map(u => (
+                <li key={u.id} className="list-group-item d-flex justify-content-between align-items-center">
+                  <span>{u.id}. {u.username}</span>
+                  <span className="badge rounded-pill badge-role">{u.rol}</span>
+                </li>
+              ))}
+              {!list.length && <li className="list-group-item text-secondary">Sin usuarios</li>}
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div className="col-12">
+        <div className="card">
+          <div className="card-body">
+            <h6 className="mb-2">Crear usuario</h6>
+            <form className="row g-2" onSubmit={createUser}>
+              <div className="col-sm-4">
+                <input className="form-control" placeholder="username" value={u.username} onChange={e=>setU({...u,username:e.target.value})} required/>
+              </div>
+              <div className="col-sm-4">
+                <input className="form-control" placeholder="password" value={u.password} onChange={e=>setU({...u,password:e.target.value})} required/>
+              </div>
+              <div className="col-sm-3">
+                <select className="form-select" value={u.rol} onChange={e=>setU({...u,rol:e.target.value})}>
+                  <option value="usuario">usuario</option>
+                  <option value="admin">admin</option>
+                </select>
+              </div>
+              <div className="col-sm-1 d-grid">
+                <button className="btn btn-primary">Crear</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ======= Panel de Usuario =======
+function UserPanel({token}){
+  const [concepto,setConcepto] = useState("");
+  const [monto,setMonto] = useState("");
+  const [ventas,setVentas] = useState([]);
+  const [error,setError] = useState("");
+
+  const loadMisVentas = async ()=>{
+    setError("");
+    try{
+      const data = await apiFetch("/mis_ventas", {token});
+      setVentas(data.ventas || []);
+    }catch(e){ setError(e.message); }
+  };
+
+  const crear = async (e)=>{
+    e.preventDefault();
+    setError("");
+    try{
+      await apiFetch("/crear_venta", {token, method:"POST", body:{ concepto, monto: Number(monto) }});
+      setConcepto(""); setMonto("");
+      await loadMisVentas();
+    }catch(e){ setError(e.message); }
+  };
+
+  useEffect(()=>{ loadMisVentas(); },[]);
+
+  return (
+    <div className="row g-3">
+      <div className="col-12">
+        <div className="card">
+          <div className="card-body">
+            <h5>Mis ventas</h5>
+            {error && <div className="alert alert-danger py-2">{error}</div>}
+            <ul className="list-group">
+              {ventas.map(v => (
+                <li key={v.id} className="list-group-item d-flex justify-content-between">
+                  <span>{v.fecha} — {v.concepto}</span>
+                  <strong>${Number(v.monto).toFixed(2)}</strong>
+                </li>
+              ))}
+              {!ventas.length && <li className="list-group-item text-secondary">Sin ventas</li>}
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div className="col-12">
+        <div className="card">
+          <div className="card-body">
+            <h6 className="mb-2">Crear venta</h6>
+            <form className="row g-2" onSubmit={crear}>
+              <div className="col-sm-6">
+                <input className="form-control" placeholder="Concepto" value={concepto} onChange={e=>setConcepto(e.target.value)} required />
+              </div>
+              <div className="col-sm-4">
+                <input type="number" step="0.01" className="form-control" placeholder="Monto" value={monto} onChange={e=>setMonto(e.target.value)} required />
+              </div>
+              <div className="col-sm-2 d-grid">
+                <button className="btn btn-primary">Guardar</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ======= Endpoint del PDF =======
+function ObtenerVenta({token}){
+  const [username,setUsername] = useState("");
+  const [ventas,setVentas] = useState([]);
+  const [err,setErr] = useState("");
+
+  const consultar = async (e)=>{
+    e.preventDefault();
+    setErr("");
+    try{
+      const data = await apiFetch("/obtener_venta", {token, method:"POST", body:{username}});
+      setVentas(data.ventas || []);
+    }catch(e){ setErr(e.message); }
+  };
+
+  return (
+    <div className="card">
+      <div className="card-body">
+        <h6 className="mb-2">Obtener ventas por username</h6>
+        <form className="row g-2 mb-3" onSubmit={consultar}>
+          <div className="col-sm-8">
+            <input className="form-control" placeholder="Username" value={username} onChange={e=>setUsername(e.target.value)} required/>
+          </div>
+          <div className="col-sm-4 d-grid">
+            <button className="btn btn-outline-light">Consultar</button>
+          </div>
+        </form>
+        {err && <div className="alert alert-danger py-2">{err}</div>}
+        <ul className="list-group">
+          {ventas.map(v=>(
+            <li key={v.id} className="list-group-item d-flex justify-content-between">
+              <span>{v.fecha} — {v.concepto}</span>
+              <strong>${Number(v.monto).toFixed(2)}</strong>
+            </li>
+          ))}
+          {!ventas.length && <li className="list-group-item text-secondary">Sin resultados</li>}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+// ======= App =======
+function App(){
+  const [token,setToken] = useState(loadToken());
+  const [claims,setClaims] = useState(token ? parseJwt(token) : null);
+
+  const logged = token && claims;
+  const role = claims?.role || "usuario";
+  const username = claims?.username || "(?)";
+
+  const handleLogged = ({token, claims})=>{
+    setToken(token);
+    setClaims(claims);
+  };
+
+  const logout = ()=>{
+    clearToken();
+    setToken(""); setClaims(null);
+  };
+
+  return (
+    <div className="py-2">
+      <div className="d-flex justify-content-between align-items-center mb-3">
+        <h2 className="m-0">Ventas 703</h2>
+        {logged && (
+          <div className="d-flex align-items-center gap-2">
+            <span className="me-3">👤 <strong>{username}</strong> <span className="badge badge-role ms-2">{role}</span></span>
+            <button className="btn btn-sm btn-outline-light" onClick={logout}>Salir</button>
+          </div>
+        )}
+      </div>
+
+      {!logged ? (
+        <AuthCard onLogged={handleLogged} />
+      ) : (
+        <>
+          {role === "admin" ? (
+            <>
+              <AdminPanel token={token} />
+              <div className="my-4"></div>
+              <ObtenerVenta token={token} />
+            </>
+          ) : (
+            <>
+              <UserPanel token={token} />
+              <div className="my-4"></div>
+              <ObtenerVenta token={token} />
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
